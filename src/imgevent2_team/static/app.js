@@ -155,19 +155,39 @@
     `;
   }
 
-  function renderAll(state) {
+  function stateSignature(state) {
+    return JSON.stringify({
+      event_title: state.event_title,
+      teams: state.teams,
+    });
+  }
+
+  let lastSignature = stateSignature(appState);
+
+  function renderAll(state, force = false) {
+    const nextSignature = stateSignature(state);
     appState = state;
     updateSharedHeader(state);
+    if (!force && nextSignature === lastSignature) {
+      return;
+    }
+    lastSignature = nextSignature;
     if (page === "register") renderRegisterPage(state);
     if (page === "leaderboard") renderLeaderboardPage(state);
   }
 
+  let refreshInFlight = false;
+
   async function refreshState() {
+    if (refreshInFlight) return;
+    refreshInFlight = true;
     try {
       const fresh = await apiRequest("/api/state");
       renderAll(fresh);
     } catch {
       // Keep existing state if organizer server is temporarily unreachable.
+    } finally {
+      refreshInFlight = false;
     }
   }
 
@@ -215,8 +235,15 @@
     const dot = document.getElementById("liveStatusDot");
     const text = document.getElementById("liveStatusText");
 
+    setInterval(() => {
+      if (document.visibilityState === "visible") {
+        refreshState();
+      }
+    }, 3000);
+
     if (typeof EventSource === "undefined") {
-      setInterval(refreshState, 4000);
+      if (dot) dot.classList.add("connected");
+      if (text) text.textContent = "Auto-refresh active";
       return;
     }
 
@@ -234,11 +261,11 @@
     });
     source.onerror = () => {
       if (dot) dot.classList.remove("connected");
-      if (text) text.textContent = "Reconnecting live updates...";
+      if (text) text.textContent = "Auto-refresh active (3s)";
     };
   }
 
-  renderAll(appState);
+  renderAll(appState, true);
   if (page === "register") bindRegisterHandlers();
   connectLiveUpdates();
 })();
